@@ -1,0 +1,29 @@
+{
+  "name": "mechshift",
+  "private": true,
+  "version": "0.1.0",
+  "license": "MIT",
+  "type": "module",
+  "description": "MECHSHIFT: Worlds in Motion - a transforming vehicle racing game for the browser",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:browser": "node tests/e2e/browser.mjs",
+    "agent": "node tools/agent-relay.mjs",
+    "agent:send": "node tools/agent-send.mjs"
+  },
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "^0.21.0",
+    "@fontsource/saira": "^6.0.1",
+    "@fontsource/saira-condensed": "^6.0.1",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.66.1",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2",
+    "ws": "^8.23.4"
+  }
+}
