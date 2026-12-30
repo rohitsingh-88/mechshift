@@ -11,29 +11,36 @@ import { airUniforms } from './shared/shading.js';
 export function buildMountain(kit) {
   const { env, scene, quality, sunDir } = kit, { look } = env;
   landscape(kit, 'alpine', `
-    float big = builtNoise(at.xz * 0.011), mid = builtNoise(at.zx * 0.047), steep = smoothstep(0.84, 0.62, up.y + (mid - 0.5) * 0.22);
-    vec4 grass = land(at.xz, 6.0); grass.rgb *= mix(vec3(1.05, 0.98, 0.62), vec3(1.3, 1.0, 0.6), big) * (0.75 + mid * 0.5);
-    vec4 scree = land(at.xz, 5.0); scree.rgb *= vec3(0.95, 0.98, 1.05);
-    vec4 rock = cliff(at, up); float strata = builtNoise(vec2(at.x * 0.004 + at.z * 0.003, at.y * 0.045 + mid * 0.03));
-    rock.rgb *= mix(vec3(0.72, 0.68, 0.64), vec3(1.12, 1.02, 0.92), smoothstep(0.35, 0.65, strata));
-    float bare = clamp(smoothstep(0.42, 0.62, big * 0.6 + mid * 0.4 + at.y * 0.004) + smoothstep(0.93, 0.84, up.y), 0.0, 1.0);
+    float big = evenNoise(at.xz * 0.0022), mid = evenNoise(at.zx * 0.0094), spot = evenNoise(at.xz * 0.041), steep = smoothstep(0.86, 0.68, up.y + (mid - 0.5) * 0.12);
+    // Meadow: greener in the hollows, straw-coloured where it dries out
+    vec4 grass = land(at.xz, 6.0); grass.rgb *= mix(vec3(0.95, 1.12, 0.6), vec3(1.7, 1.42, 0.78), clamp(big * 0.6 + spot * 0.5, 0.0, 1.0)) * (0.7 + mid * 0.6);
+    vec4 scree = land(at.xz, 5.0); float grey = dot(scree.rgb, vec3(0.333)); scree.rgb = mix(vec3(grey), scree.rgb, 0.45) * mix(vec3(0.85, 0.82, 0.74), vec3(1.25, 1.22, 1.16), spot);
+    vec4 rock = cliff(at, up), rock2 = cliff(at * 0.27 + 7.0, up); float side = at.x * 0.8 + at.z * 0.6;
+    // Rock in beds, with ledges that catch light and clefts that hold shade
+    float broken = evenNoise(vec2(side, at.y * 1.6) * 0.0075), split = evenNoise(vec2(side, at.y * 0.22) * 0.011), beds = evenNoise(vec2(side * 0.0009, at.y * 0.017 + broken * 0.02)), block = evenNoise(vec2(side * 0.7, at.y * 1.1) * 0.028);
+    float cleft = clamp(smoothstep(0.13, 0.0, abs(split - 0.5)) * 0.8 + smoothstep(0.1, 0.0, abs(broken - 0.5)) * 0.55, 0.0, 1.0);
+    rock.rgb = mix(rock.rgb, rock2.rgb, 0.5) * mix(vec3(0.62, 0.62, 0.66), vec3(1.42, 1.34, 1.2), beds) * (0.62 + 0.76 * block) * (1.0 - cleft * 0.68);
+    rock.a = rock.a * 0.3 + rock2.a * 0.25 + beds * 0.3 + block * 0.45 - cleft * 0.6;
+    float bare = clamp(smoothstep(0.7, 0.9, big * 0.5 + mid * 0.5) * 0.85 + smoothstep(0.9, 0.78, up.y + (spot - 0.5) * 0.1), 0.0, 1.0);
     col = blendLand(grass, scree, bare, h); col = blendLand(vec4(col, h), rock, steep, h);
-    float snow = smoothstep(66.0, 92.0, at.y + big * 34.0) * smoothstep(0.5, 0.78, up.y + (mid - 0.5) * 0.2);
+    float snow = smoothstep(92.0, 108.0, at.y + mid * 26.0) * smoothstep(0.6, 0.82, up.y + (mid - 0.5) * 0.2);
     col = mix(col, vec3(0.78, 0.83, 0.9) * (0.88 + 0.16 * mid), snow); h = mix(h, 0.5 + mid * 0.2, snow); rough = mix(0.95, 0.72, snow);
-    float shore = smoothstep(1.2, -2.0, at.y); col *= 1.0 - shore * 0.45;`);
-  const road = kit.roadSurface(asphalt({ name: 'mountain', width: env.track.width, lanes: 4, centre: true, wet: 0.45, dust: 0x8d8272, dusty: 0.35 }));
+    float shore = smoothstep(1.2, -2.0, at.y); col *= 1.0 - shore * 0.45;`, {}, 0.14);
+  const road = kit.roadSurface(asphalt({ name: 'mountain', width: env.track.width, lanes: 4, centre: true, wet: 0.2, dust: 0x8a8a84, dusty: 0.3 }));
   addRubber(road.geometry, env.track);
   road.renderOrder = 4;
   kit.water(-3, 720, 0x1f4a5e);
 
   const mats = plantMaterials(kit.time, sunDir, quality.samples >= 4), far = quality.trees * 0.3;
-  const pines = new LodField(scene, env.trees.map((t) => ({ ...t, yaw: (t.x * 7 + t.z) % 6.28 })), plantModel('pine').map((g, i) => ({
-    to: [36 + far * 0.3, 110 + far, 900][i],
-    parts: [{ geometry: g.wood, material: mats.wood, depth: mats.woodDepth, cast: i < 2 }, { geometry: g.leaves, material: mats.leaf, depth: mats.depth, cast: i < 2 }],
-  })));
-  kit.updaters.push((dt, t, at, camera) => pines.update(camera));
+  for (const kind of ['pine', 'oak', 'birch']) {
+    const field = new LodField(scene, env.trees.filter((t) => t.kind === kind).map((t) => ({ ...t, yaw: (t.x * 7 + t.z) % 6.28 })), plantModel(kind).map((g, i) => ({
+      to: [30 + far * 0.3, 90 + far, 900][i],
+      parts: [{ geometry: g.wood, material: mats.wood, depth: mats.woodDepth, cast: i < 2 }, { geometry: g.leaves, material: mats.leaf, depth: mats.depth, cast: i < 2 }],
+    })));
+    kit.updaters.push((dt, t, at, camera) => field.update(camera));
+  }
   kit.owned.push(mats.depth, mats.woodDepth);
-  groundCover(kit, { grows: (x, z, y, shade, roll) => y > 2 && y < 74 && fbm(x * 0.05, z * 0.05, 2) > 0.36 + roll * 0.25, herbs: 0.35, color: 0xd8c48e, density: 0.8 });
+  groundCover(kit, { grows: (x, z, y, shade, roll) => y > 2 && y < 96 && fbm(x * 0.05, z * 0.05, 2) > 0.2 + roll * 0.25, herbs: 0.3, color: 0xe4d29a, density: 1.15, size: () => 0.8 });
 
   const stone = built({ color: 0xc4b8a8, roughness: 0.95 }, 4, 0.16, { grime: 0.6 });
   for (const [list, seed, sink] of [[env.rocks, 1.9, 0.1], [env.crags, 4.2]]) for (const k of [0, 1]) {
@@ -41,8 +48,8 @@ export function buildMountain(kit) {
       [[60, list === env.crags ? 4 : 3], [220, 2], [900, 1]].map(([to, d]) => ({ to, parts: [{ geometry: boulder(d, seed + k), material: stone, cast: d > 1 }] })));
     kit.updaters.push((dt, t, at, camera) => field.update(camera));
   }
-  distantRange(kit, { radius: 1050, height: 260, color: 0x5d574e, cap: 0xe8edf4, capLine: 0.52, seed: 3 });
-  distantRange(kit, { radius: 1600, height: 470, color: 0x575a63, cap: 0xf0f4fa, capLine: 0.42, seed: 11 });
+  distantRange(kit, { radius: 1050, height: 260, color: 0x5d574e, cap: 0xe8edf4, capLine: 0.66, seed: 3 });
+  distantRange(kit, { radius: 1600, height: 470, color: 0x575a63, cap: 0xf0f4fa, capLine: 0.56, seed: 11 });
 
   barriers(kit);
   bridges(kit, { suspension: true, color: 0x8b3f2c });

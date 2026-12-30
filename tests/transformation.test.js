@@ -32,7 +32,7 @@ test('proportions are right at both ends, and nothing sinks into the ground on t
     pose(model, p);
     let lo = Infinity, hi = -Infinity;
     const v = new Vector3();
-    model.traverse((o) => {
+    model.traverseVisible((o) => {
       if (!o.isMesh) return;
       const a = o.geometry.attributes.position;
       for (let i = 0; i < a.count; i += 3) { v.fromBufferAttribute(a, i).applyMatrix4(o.matrixWorld); lo = Math.min(lo, v.y); hi = Math.max(hi, v.y); }

@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { signAtlas, SIGN_WORDS } from '../../core/textures.js';
 import { makeRng } from '../../utils/MathUtils.js';
 import { plantMaterials, plantModel } from '../jungle/plants.js';
-import { Cars } from '../shared/cars.js';
+import { Cars, parkedCars } from '../shared/cars.js';
 import { LodField } from '../shared/LodField.js';
 import { plumes } from '../shared/plumes.js';
 import { addRubber, asphalt, barriers, bridges, built, lampPost, roadsideSigns, tunnels } from '../shared/roadwork.js';
@@ -110,13 +110,14 @@ export function buildCity(kit) {
   signals(kit, { dark, S });
 
   // --- people and cars
-  kit.cityCars = [new Cars(kit, env.life.cars), new Cars(kit, env.parked, { lights: false })];
+  kit.cityCars = new Cars(kit, env.life.cars, { light: true });
+  parkedCars(kit, env.parked);
   people(kit);
   skyTraffic(kit);
   skyline(kit, wall, rng);
   const vents = [[-2.2, -210], [4, -70], [-137, 100], [143, -140], [-206, -150], [60, 214]].map(([x, z]) => ({ x, y: 0.1, z, size: 2.4, rise: 7, drift: 3, rate: 0.28, power: 1 }));
   plumes(kit, vents, { color: 0x8c93a4, puffs: 10, opacity: 0.22 });
-  kit.updaters.push(() => kit.cityCars[0].update());
+  kit.updaters.push(() => kit.cityCars.update());
 
   barriers(kit, { neon: 0x35c8dc });
   bridges(kit, { color: 0x59616d, accent: 0x35c8dc });

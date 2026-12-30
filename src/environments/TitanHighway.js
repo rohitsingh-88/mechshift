@@ -12,7 +12,7 @@ export class TitanHighway extends Environment {
   name = 'Titan Highway';
   groundSurface = 'rock';
   look = {
-    sky: { top: 0x2b5ea8, mid: 0x86aede, horizon: 0xf6cfa0, stars: 0 },
+    sky: { top: 0x2b5ea8, mid: 0x86aede, horizon: 0xf6cfa0, shade: 0x8ea6c8, clouds: 0.5, stars: 0 },
     fog: { color: 0xc3c4cc, near: 260, far: 1250 },
     sun: { color: 0xffdcae, intensity: 3.6, dir: [0.62, 0.46, 0.35] },
     hemi: { sky: 0xa9c8f0, ground: 0x7a6a55, intensity: 1.25 },
@@ -79,6 +79,16 @@ export class TitanHighway extends Environment {
       if (steep < 4.4 && y < 82 && fbm(x * 0.011, z * 0.011, 2) > 0.42) this.trees.push({ x, y: y - 0.3, z, scale: rng.range(0.7, 1.5), kind: 'pine' });
       else if (steep < 6 && rng() < 0.12) this.rocks.push({ x, y, z, scale: rng.range(0.6, 3.2), yaw: rng() * 6 });
     }
+    // Leafy woods on the lower, gentler ground, thickest beside the road
+    const leafy = makeRng(77);
+    for (let i = 0; i < 5200; i++) {
+      const s = leafy() * L, side = leafy() < 0.5 ? 1 : -1, q = track.pointAt(s, side * (track.half + 6 + leafy() ** 1.7 * 120)), y = this.groundAt(q.x, q.z), near = track.nearXZ(q.x, q.z, 60);
+      if (y < 3 || y > 74 || (near && near.dist < track.half + 6) || this.branches.some((b) => b.nearest(q.x, q.z).dist < b.half + 4)) continue;
+      const steep = Math.abs(this.groundAt(q.x + 4, q.z) - y) + Math.abs(this.groundAt(q.x, q.z + 4) - y), grove = fbm(q.x * 0.014 + 5, q.z * 0.014, 2);
+      if (steep > 4.6 || grove < 0.4 + leafy() * 0.22 || this.trees.some((t) => Math.abs(t.x - q.x) < 3.4 && Math.abs(t.z - q.z) < 3.4)) continue;
+      const roll = leafy();
+      this.trees.push({ x: q.x, y: y - 0.25, z: q.z, scale: leafy.range(0.65, 1.25), kind: roll < 0.42 ? 'oak' : roll < 0.68 ? 'birch' : 'pine' });
+    }
     for (const t of this.trees) if (track.nearXZ(t.x, t.z, 45)) this.cylinders.push({ x: t.x, y: t.y, z: t.z, r: 0.35 * t.scale, h: 7 });
     for (const r of this.rocks) if (r.scale > 1) this.cylinders.push({ x: r.x, y: r.y - 1, z: r.z, r: r.scale * 0.85, h: r.scale * 1.5 + 1 });
 
@@ -99,7 +109,7 @@ export class TitanHighway extends Environment {
 
   surfaceAt(x, z, y) {
     if (this.branches.some((b) => b.nearest(x, z).dist < b.half + 1)) return 'dirt';
-    return y > 78 ? 'snow' : 'rock';
+    return y > 104 ? 'snow' : 'rock';
   }
 
   buildVisuals(kit) {

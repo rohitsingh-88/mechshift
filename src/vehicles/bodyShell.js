@@ -53,6 +53,17 @@ function cabin(shape, z) {
   ];
 }
 
+/** Points along a smooth curve through `pts`, from position i0 to i1 (fractions allowed). `end` mirrors the last point's neighbour. */
+function smooth(pts, i0, i1, per = 5) {
+  const at = (i) => (i < 0 ? pts[0] : i < pts.length ? pts[i] : [-pts[2 * pts.length - 2 - i][0], pts[2 * pts.length - 2 - i][1]]);
+  const n = Math.max(1, Math.round((i1 - i0) * per)), out = [];
+  for (let k = 0; k <= n; k++) {
+    const f = i0 + ((i1 - i0) * k) / n, i = Math.min(Math.floor(f), pts.length - 2), t = f - i, [a, b, c, d] = [at(i - 1), at(i), at(i + 1), at(i + 2)];
+    out.push([0, 1].map((q) => 0.5 * (2 * b[q] + (c[q] - a[q]) * t + (2 * a[q] - 5 * b[q] + 4 * c[q] - d[q]) * t * t + (3 * b[q] - a[q] - 3 * c[q] + d[q]) * t ** 3)));
+  }
+  return out;
+}
+
 /** Skin a list of rows of points into a mesh. `flip` reverses the winding. */
 function skin(rows, flip) {
   const pos = [];
@@ -69,33 +80,70 @@ function skin(rows, flip) {
 }
 
 const stations = (z0, z1) => {
-  const n = Math.max(2, Math.ceil(Math.abs(z1 - z0) / 0.06));
+  const n = Math.max(2, Math.ceil(Math.abs(z1 - z0) / 0.045));
   return Array.from({ length: n + 1 }, (_, i) => lerp(z0, z1, i / n));
 };
 
+const GAP = 0.007, LIP = 0.05;
 /**
- * A plate of the body between z0 and z1, covering cross-section points i0..i1.
+ * A plate of the body between z0 and z1, covering cross-section points i0..i1. Its edges stop just short of
+ * the next panel and fold inwards, which leaves the dark shut lines of a real car.
  * @param side 1 left, -1 right, 0 both halves joined over the top
+ * @param lift metres the plate stands proud of the body
  */
-export function panel(shape, z0, z1, i0, i1, side) {
-  const rows = stations(z0, z1).map((z) => {
-    const half = sectionAt(shape, z).slice(i0, i1 + 1);
-    const l = half.map(([x, y]) => [x, y, z]);
-    if (side === 1) return l;
+export function panel(shape, z0, z1, i0, i1, side, lift = 0) {
+  const a = z0 <= REAR ? z0 : z0 + GAP, b = z1 >= FRONT ? z1 : z1 - GAP, zs = stations(a, b);
+  const row = (z, inset) => {
+    const all = sectionAt(shape, z), arch = Math.min(...[AXLE_FRONT, AXLE_REAR].map((w) => Math.abs(z - w))), low = arch < ARCH ? WHEEL_Y + Math.sqrt(ARCH * ARCH - arch * arch) : -9;
+    const pts = smooth(all, i0, i1).map(([x, y]) => [x + (x > 0.01 ? lift : 0), Math.max(y, i0 < 5 ? low : -9) + lift]);
+    const tuck = ([x, y], by) => [x * (1 - by / Math.max(Math.hypot(x, y), 0.2)), y - by * 0.7];
+    if (i0 > 0) pts.unshift(tuck([pts[0][0], pts[0][1] + (i0 >= 5 ? 0 : GAP)], LIP + lift));
+    if (i1 < 8) pts.push(tuck(pts.at(-1), LIP + lift));
+    const half = (inset ? pts.map((p) => tuck(p, LIP + lift)) : pts).map(([x, y]) => [x, y, z]);
+    if (side === 1) return half;
     const r = half.map(([x, y]) => [-x, y, z]);
-    return side === -1 ? r : [...l, ...r.reverse().slice(1)];
-  });
+    return side === -1 ? r : [...half, ...r.reverse().slice(1)];
+  };
+  const rows = zs.map((z) => row(z));
+  if (a !== z0 || lift) rows.unshift(row(a, true));
+  if (b !== z1 || lift) rows.push(row(b, true));
   return skin(rows, side === -1);
 }
 
 /** Glass and roof: `lift` offsets it slightly so painted roof panels sit proud of the glass. */
 export function cabinShell(shape, z0, z1, i0 = 0, i1 = 4, lift = 0) {
   const rows = stations(z0, z1).map((z) => {
-    const half = cabin(shape, z).slice(i0, i1 + 1).map(([x, y]) => [x + (x > 0 ? lift : 0), y + lift, z]);
+    const half = smooth(cabin(shape, z), i0, i1).map(([x, y]) => [x + (x > 0.01 ? lift : 0), y + lift, z]);
     return [...half, ...half.map(([x, y, a]) => [-x, y, a]).reverse().slice(1)];
   });
   return skin(rows, false);
 }
+/** The whole car in few triangles, for traffic: painted body, glass, and roof with its pillars. `light` halves the detail both ways. */
+export function simpleBody(shape, light) {
+  const both = (half, z) => { const a = half.map(([x, y]) => [x, y, z]); return [...a, ...half.map(([x, y]) => [-x, y, z]).reverse().slice(1)]; };
+  const run = (z0, z1, n, row) => Array.from({ length: n + 1 }, (_, i) => { const z = lerp(z0, z1, i / n); return both(row(z), z); });
+  const cut = [REAR, -0.72, 0.16, 1.02, FRONT], body = [];
+  for (let i = 0; i < 4; i++) body.push(skin(run(cut[i] + (i ? 0.012 : 0), cut[i + 1] - (i < 3 ? 0.012 : 0), light ? (i % 3 ? 2 : 9) : i % 3 ? 5 : 18, (z) => smooth(sectionAt(shape, z), 0, 8, light ? 1 : 2)), false));
+  const glass = skin(run(-1.62, 1.0, light ? 8 : 14, (z) => smooth(cabin(shape, z), 0, 4, light ? 1 : 2)), false);
+  const proud = (z, i0) => smooth(cabin(shape, z), i0, 4, light ? 1 : 3).map(([x, y]) => [x + (x > 0.01 ? 0.012 : 0), y + 0.012]);
+  const strips = [1, -1].flatMap((k) => [[0.34, 0.98], [-0.32, -0.22], [-1.55, -0.95]].map(([a, b], j) => {
+    const lean = j === 0 ? [2.0, 2.7] : j === 1 ? [0, 2.4] : [0, 2.7];
+    return cabinStrip(shape, a, b, lean[0], lean[1], k, 0.012, light ? [5, 3] : [16, 8]);
+  }));
+  return { body, glass, roof: [skin(run(-0.85, 0.34, 6, (z) => proud(z, 2.2)), false), ...strips], caps: [endCap(shape, true, -1, 1), endCap(shape, false, -1, 1)] };
+}
+export const cabinTop = (shape, z) => cabin(shape, z)[4][1];
+/** One strip of the glasshouse on one side: pillars, window frames and trim. */
+export function cabinStrip(shape, z0, z1, i0, i1, side, lift = 0.014, [along, across] = [0, 8]) {
+  const zs = along ? Array.from({ length: along + 1 }, (_, i) => lerp(z0, z1, i / along)) : stations(z0, z1);
+  return skin(zs.map((z) => smooth(cabin(shape, z), i0, i1, across).map(([x, y]) => [side * (x + lift), y + lift, z])), side === -1);
+}
+/** Height of the hood or tail skin at a point, for seating trim on it. */
+export const skinHeight = (shape, x, z) => {
+  const pts = smooth(sectionAt(shape, z), 4, 8);
+  for (let i = pts.length - 1; i > 0; i--) if (x <= pts[i - 1][0]) return lerp(pts[i][1], pts[i - 1][1], clamp((x - pts[i][0]) / (pts[i - 1][0] - pts[i][0] || 1), 0, 1));
+  return pts[0][1];
+};
 
 /** Flat end cap that closes the body at the nose or tail, optionally only part-way across. */
 export function endCap(shape, front, x0, x1) {

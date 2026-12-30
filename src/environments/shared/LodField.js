@@ -23,12 +23,12 @@ export class LodField {
     items.forEach((t, i) => m.compose(p.set(t.x, t.y, t.z), q.setFromEuler(e.set(t.tilt ?? 0, t.yaw ?? 0, 0, 'YXZ')), t.size ? s.set(...t.size) : s.setScalar(t.scale ?? 1)).toArray(this.matrices, i * 16));
     this.levels = levels.map(({ to, parts }) => ({
       to2: to * to,
-      meshes: parts.map(({ geometry, material, depth, cast = true, receive = true }) => {
+      meshes: parts.map(({ geometry, material, depth, cast = true, receive = true, tint }) => {
         const mesh = new InstancedMesh(geometry, material, items.length);
         mesh.frustumCulled = false;
         mesh.castShadow = cast;
         mesh.receiveShadow = receive;
-        if (items[0]?.color) mesh.instanceColor = new InstancedBufferAttribute(new Float32Array(items.length * 3), 3);
+        if (items[0]?.color && tint !== false) mesh.instanceColor = new InstancedBufferAttribute(new Float32Array(items.length * 3), 3);
         if (depth) mesh.customDepthMaterial = depth;
         mesh.layers.set(layer);
         scene.add(mesh);
@@ -58,7 +58,7 @@ export class LodField {
       const row = this.matrices.subarray(i * 16, i * 16 + 16);
       for (const mesh of this.levels[k].meshes) {
         mesh.instanceMatrix.array.set(row, o);
-        if (t.color) t.color.toArray(mesh.instanceColor.array, (o / 16) * 3);
+        if (t.color && mesh.instanceColor) t.color.toArray(mesh.instanceColor.array, (o / 16) * 3);
       }
     }
     this.levels.forEach((l, k) => {

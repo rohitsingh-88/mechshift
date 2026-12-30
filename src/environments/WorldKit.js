@@ -8,6 +8,7 @@ import { bannerTexture, checkerTexture, facade, grainNormal, lumpNormal, roadTex
 import { clamp, fbm, makeRng, noise2, smoothstep } from '../utils/MathUtils.js';
 import { Environment } from './Environment.js';
 import { Cars } from './shared/cars.js';
+import { bakeClouds } from './shared/clouds.js';
 import { LodField } from './shared/LodField.js';
 import { LooseObjects } from './shared/loose.js';
 import { lampPost } from './shared/roadwork.js';
@@ -169,27 +170,28 @@ export class WorldKit {
     const { sky, fog, sun, hemi } = this.env.look;
     const dir = new Vector3(...sun.dir).normalize();
     this.sunDir = dir;
+    this.clouds = bakeClouds(renderer, {
+      cover: sky.clouds ?? 0.5, sunDir: dir, sun: sun.color, shade: sky.shade ?? sky.mid, light: sky.stars ? 0.07 : 1,
+    });
     const material = new ShaderMaterial({
       side: BackSide, depthWrite: false, fog: false,
       uniforms: {
         top: { value: new Color(sky.top) }, mid: { value: new Color(sky.mid) }, horizon: { value: new Color(sky.horizon) },
-        sunColor: { value: new Color(sun.color) }, sunDir: { value: dir }, stars: { value: sky.stars }, time: { value: 0 },
+        sunColor: { value: new Color(sun.color) }, sunDir: { value: dir }, stars: { value: sky.stars }, time: { value: 0 }, clouds: { value: this.clouds.texture },
       },
       vertexShader: 'varying vec3 d; void main(){ d = position; vec4 p = projectionMatrix * mat4(mat3(modelViewMatrix)) * vec4(position, 1.0); gl_Position = p.xyww; }',
       fragmentShader: `
-        varying vec3 d; uniform vec3 top, mid, horizon, sunColor, sunDir; uniform float stars, time;
+        varying vec3 d; uniform vec3 top, mid, horizon, sunColor, sunDir; uniform float stars, time; uniform sampler2D clouds;
         float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-        float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
-          return mix(mix(h(i), h(i+vec2(1,0)), f.x), mix(h(i+vec2(0,1)), h(i+vec2(1,1)), f.x), f.y); }
-        float fbm(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { s += n(p)*a; p = p*2.1 + 3.7; a *= 0.5; } return s; }
         void main(){
           vec3 r = normalize(d); float e = max(r.y, 0.0);
           vec3 c = mix(horizon, mid, smoothstep(0.0, 0.22, e)); c = mix(c, top, smoothstep(0.15, 0.75, e));
           float s = max(dot(r, sunDir), 0.0);
           c += sunColor * (pow(s, 6.0) * 0.12 + pow(s, 90.0) * 0.35 + smoothstep(0.9992, 0.9997, s) * 9.0 * (1.0 - stars * 0.75));
-          vec2 u = r.xz / (e + 0.16);
-          float cl = smoothstep(0.5, 0.86, fbm(u * 1.3 + time * 0.004)) * smoothstep(0.02, 0.2, e);
-          c = mix(c, mix(horizon, vec3(1.0), 0.45) * mix(1.0, 0.16, stars), cl * mix(0.7, 0.55, stars));
+          // The panorama turns very slowly, as if carried by high wind
+          vec2 at = vec2(atan(r.x, r.z) / 6.2831853 + time * 0.00012, sqrt(asin(e) / 1.5707963));
+          vec4 cloud = textureLod(clouds, at, 0.0); float cl = cloud.a;
+          c = mix(c, mix(cloud.rgb, horizon, smoothstep(0.22, 0.02, e) * 0.65), cl * smoothstep(0.015, 0.09, e));
           vec2 g = floor(r.xz / (e + 0.4) * 190.0);
           c += stars * step(0.9965, h(g)) * h(g + 3.0) * smoothstep(0.08, 0.4, e) * (1.0 - cl) * 1.4;
           gl_FragColor = vec4(c, 1.0);
@@ -591,6 +593,7 @@ export class WorldKit {
     });
     this.sun.shadow.map?.dispose();
     this.envTarget.dispose();
+    this.clouds.dispose();
     this.owned.forEach((o) => o.dispose());
   }
 }

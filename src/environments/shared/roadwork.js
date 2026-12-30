@@ -19,7 +19,8 @@ export const buildingSurfaces = () => (layers ??= { value: surfaceArray(['concre
 /** Cheap value noise from the painted layers. */
 export const NOISE = `
 uniform sampler2DArray builtTex;
-float builtNoise(vec2 p) { return texture(builtTex, vec3(p, 0.0)).a; }`;
+float builtNoise(vec2 p) { return texture(builtTex, vec3(p, 0.0)).a; }
+float evenNoise(vec2 p) { return clamp((builtNoise(p) - 0.83) * 4.5 + 0.5, 0.0, 1.0); } // spread over 0 to 1`;
 
 /**
  * Racing asphalt. Markings, resurfaced patches, sealed cracks, polished wheel tracks, rubber laid down in
@@ -48,7 +49,7 @@ export function asphalt(o) {
       col = mix(col, col * (pick > 0.9 ? 0.55 : 1.4), patched * 0.8); h = mix(h, h * 0.6, patched);
       float seam = step(0.8, pick) * smoothstep(0.09, 0.03, abs(inset)) * step(au, half0);
       // Cracks follow the contour lines of slow noise
-      float n1 = builtNoise(at.xz * 0.05 + blot * 0.02), crack = smoothstep(0.022, 0.004, abs(n1 - 0.5)) * smoothstep(0.5, 0.62, blot2 + blot * 0.25) * smoothstep(90.0, 30.0, dist);
+      float n1 = evenNoise(at.xz * 0.012 + blot * 0.02), crack = smoothstep(0.035, 0.008, abs(n1 - 0.5)) * smoothstep(0.55, 0.8, evenNoise(at.zx * 0.0045 + 0.2)) * smoothstep(90.0, 30.0, dist);
       float dark = max(seam * 0.75, crack * 0.8); col *= 1.0 - dark; h -= crack * 0.5; rough = mix(rough, 0.5, seam * 0.7);
       // Wheel tracks polish the lanes; rubber builds up where cars brake and turn
       float lane = ${(o.width / o.lanes).toFixed(2)}, lu = fract((u + half0) / lane), track = exp(-pow((abs(lu - 0.5) - 0.22) / 0.075, 2.0)) * step(au, half0 - 0.5);

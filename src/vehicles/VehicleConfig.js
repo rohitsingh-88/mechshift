@@ -7,8 +7,8 @@ export const CHARACTERS = {
     name: 'AXIOM', role: 'Balanced pathfinder', cost: 0,
     bio: 'A survey unit that taught itself to race. Predictable grip, no weak side.',
     accel: 13, topSpeed: 64, grip: 1.0, mass: 1300, armor: 1.0, run: 15, power: 1.0,
-    colors: { paint: 0xe8590c, accent: 0x16181d, glow: 0x35d6e8 },
-    shape: { width: 1.0, nose: 0.02, hood: 0.3, roof: 0.74, tail: 0.38, spoiler: 'lip', visor: 'band', crest: 'fin' },
+    colors: { paint: 0xe04e04, accent: 0x16181d, glow: 0x35d6e8 },
+    shape: { width: 1.0, nose: 0.0, hood: 0.28, roof: 0.7, tail: 0.38, spoiler: 'lip', visor: 'band', crest: 'fin' },
     ai: { aggression: 0.5, reaction: 0.12, cornering: 0.97, nitro: 0.6, risk: 0.4 },
   },
   vortex: {

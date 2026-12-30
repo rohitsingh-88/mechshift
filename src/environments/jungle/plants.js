@@ -5,9 +5,9 @@ import {
 import { clamp, makeRng } from '../../utils/MathUtils.js';
 import { patch, wind, WORLD_NORMAL, WORLD_POS } from '../shared/shading.js';
 
-// --- leaf artwork: one sheet, 3 x 2 cells -------------------------------------
-const CELL = 340, COLS = 3, ROWS = 2;
-const SHEET = { broad: [0, 0], fine: [1, 0], palm: [2, 0], fern: [0, 1], grass: [1, 1], herb: [2, 1] };
+// --- leaf artwork: one sheet, 3 x 3 cells -------------------------------------
+const CELL = 340, COLS = 3, ROWS = 3;
+const SHEET = { broad: [0, 0], fine: [1, 0], palm: [2, 0], fern: [0, 1], grass: [1, 1], herb: [2, 1], needle: [0, 2], spray: [1, 2], birch: [2, 2] };
 
 function blade(ctx, x, y, a, l, w, c0, c1) {
   ctx.save();
@@ -37,6 +37,24 @@ const DRAW = {
   grass(c, r) {
     for (let i = 0; i < 46; i++) blade(c, 170 + r.range(-105, 105), 338, -Math.PI / 2 + r.range(-0.55, 0.55), r.range(110, 310), r.range(4, 8), '#31471d', r.pick(['#7b9340', '#5f7d33', '#99a255']));
   },
+  // A pine bough seen from above: side twigs, each lined with needles
+  needle(c, r) {
+    const comb = (x, y, a, l, w) => {
+      const dx = Math.cos(a), dy = Math.sin(a);
+      c.strokeStyle = '#4b3826'; c.lineWidth = 2.4;
+      c.beginPath(); c.moveTo(x, y); c.lineTo(x + dx * l, y + dy * l); c.stroke();
+      for (let d = 2; d < l; d += 2.1) for (const k of [1, -1]) {
+        const b = a + k * r.range(0.5, 0.95), n = w * r.range(0.7, 1.1) * (1 - 0.4 * (d / l));
+        c.strokeStyle = r.pick(['#24401f', '#2f5127', '#3c6230', '#4d7539']); c.lineWidth = 1.5;
+        c.beginPath(); c.moveTo(x + dx * d, y + dy * d); c.lineTo(x + dx * d + Math.cos(b) * n, y + dy * d + Math.sin(b) * n); c.stroke();
+      }
+    };
+    for (let i = 0; i < 12; i++) { const t = i / 11, y = 322 - t * 262, l = 146 * (1 - t) ** 0.7 + 20; for (const k of [1, -1]) comb(170, y, -Math.PI / 2 + k * (1.05 - t * 0.35), l, 19); }
+    comb(170, 334, -Math.PI / 2, 322, 20);
+  },
+  // Twigs carrying separate small leaves, with sky showing between them
+  spray: (c, r) => twigs(c, r, 30, 16, 0.42, GREENS),
+  birch: (c, r) => twigs(c, r, 32, 13, 0.5, [['#7a7a22', '#c2a531'], ['#8f7a1e', '#d9b03a'], ['#6d7a26', '#a9a83a'], ['#9a6a1c', '#cf8d2e']]),
   herb(c, r) {
     for (let i = 0; i < 17; i++) { const a = -Math.PI / 2 + ((i / 16) - 0.5) * 2.5; blade(c, 170, 334, a, r.range(170, 290) * (1 - Math.abs(i / 16 - 0.5) * 0.45), r.range(26, 40), ...r.pick(GREENS)); }
   },
@@ -48,6 +66,21 @@ function cluster(c, r, twigs, l, w, n) {
   for (let i = 0; i < n; i++) {
     const a = r() * 6.28, d = Math.sqrt(r()) * (158 - l * 0.8);
     blade(c, 170 + Math.cos(a) * d, 170 + Math.sin(a) * d, a + r.range(-0.9, 0.9), l * r.range(0.7, 1.05), l * w, ...r.pick(GREENS));
+  }
+}
+function twigs(c, r, n, l, w, tones) {
+  for (let i = 0; i < n; i++) {
+    const from = r() * 6.283, out = r.range(0, 62);
+    let a = from + r.range(-1.1, 1.1), x = 170 + Math.cos(from) * out, y = 170 + Math.sin(from) * out;
+    const reach = r.range(60, 92), steps = 9;
+    for (let k = 0; k < steps; k++) {
+      const nx = x + Math.cos(a) * (reach / steps), ny = y + Math.sin(a) * (reach / steps);
+      c.strokeStyle = '#4a3a26'; c.lineWidth = 3.2 * (1 - k / steps) + 0.8;
+      c.beginPath(); c.moveTo(x, y); c.lineTo(nx, ny); c.stroke();
+      x = nx; y = ny; a += r.range(-0.22, 0.22);
+      for (const s of [1, -1]) blade(c, x, y, a + s * r.range(0.5, 1.25), l * r.range(0.75, 1.2), l * w, ...r.pick(tones));
+    }
+    blade(c, x, y, a, l, l * w, ...r.pick(tones));
   }
 }
 function frond(c, pairs, reach, w, sweep) {
@@ -202,7 +235,10 @@ function tree(o, detail) {
   const n = o.cards[detail], size = C * [0.3, 0.46, 0.72][detail] * (o.leafSize ?? 1);
   for (let i = 0; i < n; i++) {
     const p = V(0, 0, 0);
-    if (i < tips.length && detail < 2) p.copy(tips[i]);
+    if (i < tips.length && detail < 2) { // kept inside the crown, so that no tuft stands clear of it
+      p.copy(tips[i]).sub(heart);
+      p.multiplyScalar(Math.min(1, 0.86 / Math.hypot(p.x / C, p.y / (C * squash), p.z / C))).add(heart);
+    }
     else { // the rest fill the outside of the crown evenly
       const y = 1 - ((i + 0.5) / n) * 1.55, a = i * 2.39996, k = Math.sqrt(Math.max(0, 1 - y * y)), d = r.range(0.62, 0.95) * (detail === 2 ? 0.75 : 1);
       p.set(heart.x + Math.cos(a) * k * C * d, cy + y * C * squash * d, Math.sin(a) * k * C * d);
@@ -231,15 +267,17 @@ function palm(detail) {
   }
   return { wood: wood.geometry(), leaves: leaves.geometry() };
 }
-/** Conifer: whorls of drooping boughs that shorten towards the tip. */
+/** Conifer: whorls of layered boughs, uneven like a real tree, that shorten and lift towards the tip. */
 function pine(detail) {
-  const wood = new Mesh3(), leaves = new Mesh3(), H = 11, bend = (y) => 0.35 * clamp(y / H, 0, 1) ** 2, whorls = [17, 9, 5][detail];
-  wood.limb([V(0, -0.4, 0), V(0, H * 0.5, 0), V(0, H, 0)], [0.3, 0.17, 0.03], [7, 4, 3][detail], bend);
+  const r = makeRng(21), wood = new Mesh3(), leaves = new Mesh3(), H = 11, bend = (y) => 0.35 * clamp(y / H, 0, 1) ** 2, whorls = [25, 13, 7][detail];
+  wood.limb([V(0, -0.4, 0), V(0.05, H * 0.5, 0), V(0, H, 0)], [0.3, 0.17, 0.02], [8, 4, 3][detail], bend);
   for (let i = 0; i < whorls; i++) {
-    const t = i / (whorls - 1), y = 1.4 + t * (H - 2), n = [8, 6, 4][detail], l = 3.1 * (1 - t) ** 0.8 + 0.6;
-    for (let k = 0; k < n; k++) leaves.frond('fern', V(0, y, 0), i * 1.1 + (k / n) * 6.283, l, l * [0.4, 0.5, 0.75][detail], 0.18 + t * 0.5, 0.42, [2, 2, 1][detail], bend(y));
+    const t = i / (whorls - 1), y = 1.1 + t * (H - 1.4), n = Math.round([7, 6, 4][detail] * (1 - t * 0.35)), l = 3.0 * (1 - t) ** 0.85 + 0.35;
+    for (let k = 0; k < n; k++) {
+      const reach = l * r.range(0.72, 1.12);
+      leaves.frond('needle', V(0, y + r.range(-0.15, 0.15), 0), i * 2.1 + (k / n) * 6.283 + r.range(-0.25, 0.25), reach, reach * [0.46, 0.55, 0.8][detail], 0.12 + t * 0.7, 0.5 - t * 0.15, [3, 2, 1][detail], bend(y));
+    }
   }
-  for (let i = 0; i < leaves.col.length; i++) leaves.col[i] *= 0.62;
   return { wood: wood.geometry(), leaves: leaves.geometry() };
 }
 function fern(detail) {
@@ -272,6 +310,9 @@ const SPECIES = {
   giant: (d) => tree({ seed: 4, height: 19, radius: 0.78, crown: 7.6, squash: 0.42, branches: 9, roots: 7, lianas: 7, cards: [104, 32, 10], lean: 1.1 }, d),
   broad: (d) => tree({ seed: 9, height: 9.5, radius: 0.36, crown: 3.9, squash: 0.68, branches: 7, roots: 4, cards: [84, 24, 8] }, d),
   slim: (d) => tree({ seed: 14, height: 12.5, radius: 0.24, crown: 2.7, squash: 0.95, branches: 6, cards: [64, 18, 7], leaf: 'fine', lean: 0.8, leafSize: 1.15 }, d),
+  // Leafy trees of cooler country
+  oak: (d) => tree({ seed: 31, height: 10, radius: 0.4, crown: 4.6, squash: 0.74, branches: 9, roots: 3, cards: [230, 54, 12], leaf: 'spray', leafSize: 0.72, lean: 0.5 }, d),
+  birch: (d) => tree({ seed: 17, height: 11.5, radius: 0.19, crown: 2.9, squash: 1.35, branches: 9, cards: [150, 38, 9], leaf: 'birch', leafSize: 0.85, lean: 0.5 }, d),
   palm, pine, fern: (d) => (d < 2 ? fern(d) : null), bush: (d) => (d < 2 ? bush(d) : null),
 };
 
@@ -308,7 +349,7 @@ export function leafMaterial(sunDir, softEdges, color = 0xffffff) {
     fragment: [
       // Alpha thins out in small mip levels: strengthen it so far crowns stay full
       ['#include <map_fragment>', `@
-        { vec2 w = fwidth(vMapUv) * vec2(1020.0, 680.0); diffuseColor.a *= 1.0 + 0.32 * max(0.0, log2(max(w.x, w.y))); }
+        { vec2 w = fwidth(vMapUv) * vec2(1020.0, 1020.0); diffuseColor.a *= 1.0 + 0.32 * max(0.0, log2(max(w.x, w.y))); }
         diffuseColor.rgb *= mix(vec3(0.55, 0.72, 0.5), vec3(0.98, 0.86, 0.5), leafHue);`],
       ['#include <normal_fragment_begin>', '@\n normal *= faceDirection;'],
       ['#include <lights_fragment_end>', `@

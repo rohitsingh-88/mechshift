@@ -50,15 +50,18 @@ export function landscape(kit, name, code, uniforms = {}, relief = 0.08) {
   return mesh;
 }
 
-/** Ranges on the horizon: rings of ridged noise with simple shading, far beyond the playable land. */
+/** Ranges on the horizon: rings of ridged noise cut by gullies, with snow lying where it is not too steep. */
 export function distantRange(kit, { radius, height, color, cap, capLine = 2, seed = 0, ridge = 1, base = -20 }) {
-  const N = 220, R = 6, pos = [], col = [], idx = [], c = [16, 8, 0].map((s) => (((color >> s) & 255) / 255) ** 2.2), w = cap === undefined ? c : [16, 8, 0].map((s) => (((cap >> s) & 255) / 255) ** 2.2);
+  const N = 640, R = 22, pos = [], col = [], idx = [], linear = (c) => [16, 8, 0].map((s) => (((c >> s) & 255) / 255) ** 2.2), rock = linear(color), snow = linear(cap ?? color);
+  const crest = (x, z, f) => 1 - Math.abs(fbm(x * f + seed, z * f + seed, 4) * 2 - 1);
   for (let i = 0; i <= N; i++) for (let j = 0; j < R; j++) {
-    const a = (i / N) * Math.PI * 2, t = j / (R - 1), r = radius * (0.86 + t * 0.34), x = Math.sin(a) * r, z = Math.cos(a) * r;
-    const n = 1 - Math.abs(fbm(x * 0.0021 + seed, z * 0.0021 + seed, 5) * 2 - 1) * ridge, y = base + Math.sin(Math.min(1, t * 1.6) * Math.PI * 0.5) * height * n * (0.75 + 0.5 * fbm(x * 0.0009, z * 0.0009 + seed, 2));
+    const a = ((i % N) / N) * Math.PI * 2, t = j / (R - 1), r = radius * (0.86 + t * 0.34), x = Math.sin(a) * r, z = Math.cos(a) * r;
+    const big = 1 - (1 - crest(x, z, 0.0021)) * ridge, gully = crest(x, z, 0.0085), fine = crest(x, z, 0.03);
+    const rise = Math.sin(Math.min(1, t * 1.6) * Math.PI * 0.5), cut = (gully - 0.75) * 0.42 + (fine - 0.75) * 0.13;
+    const y = base + rise * height * (big * (0.75 + 0.5 * fbm(x * 0.0009, z * 0.0009 + seed, 2)) + cut * ridge);
     pos.push(x, y, z);
-    const k = clamp((y / height - capLine) * 9 + fbm(x * 0.01, z * 0.01, 2) * 2 - 1, 0, 1), s = 0.75 + 0.5 * fbm(x * 0.02, y * 0.03 + z * 0.02, 3);
-    col.push(...c.map((v, q) => (v + (w[q] - v) * k) * s));
+    const k = clamp((y / height - capLine) * 7 + (gully - 0.72) * 5 + (fine - 0.75) * 3, 0, 1), s = 0.55 + 0.6 * gully * fine + 0.25 * fbm(x * 0.02, y * 0.06 + z * 0.02, 2);
+    col.push(...rock.map((v, q) => v * s + (snow[q] - v * s) * k));
     if (i < N && j < R - 1) { const o = i * R + j; idx.push(o, o + 1, o + R, o + 1, o + R + 1, o + R); }
   }
   const g = new BufferGeometry();
